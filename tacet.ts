@@ -3,8 +3,9 @@
 // Everything said stays in the model's context, word for word. Old tool output gives way to a
 // short marking, and the model can get any of it back with the `unfold` tool. The session file
 // keeps the originals: the score keeps everything, the part holds only what sounds now.
-import { lstatSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext, type SessionEntry, type TurnEndEvent } from "@earendil-works/pi-coding-agent";
 import { SelectList, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -80,6 +81,76 @@ function configuration(options: Partial<typeof defaults>) {
     sources[key] = "wrapper";
   }
   return { path, values, sources, problem };
+}
+
+type ProjectList = { root: string; paths: Set<string> };
+const listLimit = 64 * 1024;
+
+/** Read one bounded snapshot. Don't follow a link or block on a FIFO swapped in after lstat. */
+function projectSnapshot(ctx: ExtensionContext, t: ReturnType<typeof translate>): { list?: ProjectList; problem?: string } {
+  let root: string;
+  try {
+    if (ctx.isProjectTrusted?.() !== true || typeof ctx.cwd !== "string" || !isAbsolute(ctx.cwd)) return {};
+    root = ctx.cwd;
+  } catch { return {}; } // no trustworthy project context
+  const file = join(root, ".tacetprotect");
+  const invalid = (reason: string) => ({ problem: `.tacetprotect: ${reason}. ${t("Исправьте файл и вызовите", "Fix the file and run")} /reload.` });
+  const regular = t("нужен обычный файл без симлинка", "expected a regular file, not a symlink");
+  const tooLarge = t("больше 64 КиБ", "larger than 64 KiB");
+  const unsupportedOpen = () => ({ problem: t(
+    ".tacetprotect: нет безопасного открытия файла. Чтобы возобновить свёртки без списка, уберите .tacetprotect и вызовите /reload.",
+    ".tacetprotect: safe open unavailable. To resume folding without the list, remove .tacetprotect and run /reload.",
+  ) });
+  let bytes: Buffer;
+  try {
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return {};
+    if (!stat.isFile()) return invalid(regular);
+    if (stat.size > listLimit) return invalid(tooLarge);
+    if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK) return unsupportedOpen();
+    let fd: number;
+    try { fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EOPNOTSUPP" || code === "ENOTSUP") return unsupportedOpen();
+      throw error;
+    }
+    try {
+      if (!fstatSync(fd).isFile()) return invalid(regular);
+      bytes = Buffer.alloc(listLimit + 1);
+      let size = 0;
+      while (size < bytes.length) {
+        const n = readSync(fd, bytes, size, bytes.length - size, null);
+        if (!n) break;
+        size += n;
+      }
+      if (size > listLimit) return invalid(tooLarge);
+      bytes = bytes.subarray(0, size);
+    } finally { closeSync(fd); }
+  } catch { return invalid(t("не удалось безопасно прочитать файл", "could not safely read the file")); }
+
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { return invalid(t("ожидается текст UTF-8", "expected UTF-8 text")); }
+  const paths = new Set<string>();
+  for (const [i, line] of text.split("\n").entries()) {
+    const path = line.trim();
+    if (!path || path.startsWith("#")) continue;
+    if (path.startsWith("~/") || path.endsWith("/") || /^[A-Za-z]:\//.test(path) || isAbsolute(path) ||
+        /[\\\0\r]/.test(path) || path.split("/").includes(".."))
+      return invalid(t(`недопустимый путь в строке ${i + 1}`, `invalid path on line ${i + 1}`));
+    paths.add(join(root, path));
+  }
+  return { list: { root, paths } };
+}
+
+function projectProtects(list: ProjectList, argument: string) {
+  const path = argument.startsWith("@") ? argument.slice(1) : argument;
+  const listed = (p: string) => list.paths.has(p.startsWith("~/") ? join(homedir(), p.slice(2)) : resolve(list.root, p));
+  if (listed(path)) return true;
+  // Pi's built-in read maps these spaces in its argument to ASCII. Keep list entries and the session cwd literal.
+  const readPath = path.replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ");
+  return readPath !== path && listed(readPath);
 }
 
 const profileEntry = "tacet-profile";
@@ -210,7 +281,7 @@ function callsById(content?: unknown) {
  * `answeredBy` is the assistant message that ended the turn; results after it are still unanswered.
  * `edited` holds the ids of entries that already carry a context edit.
  */
-export function foldable(projected: any[], answeredBy: string, edited: Set<string>, policy = defaults) {
+export function foldable(projected: any[], answeredBy: string, edited: Set<string>, policy = defaults, project?: ProjectList) {
   const sizes = projected.map((p) => p.messages.reduce((sum: number, message: any) => sum + sizeOf(message), 0));
 
   let end = projected.length; // fold only what lies before `end`:
@@ -238,7 +309,10 @@ export function foldable(projected: any[], answeredBy: string, edited: Set<strin
     raw.delete(id); visible.delete(id); // consume even a result already edited or too small to fold
     if (edited.has(entry.id)) continue;
     if (!policy.observations.includes(message.toolName) || !onlyText(message.content)) continue;
-    if (message.toolName === "read" && (original?.name !== "read" || call?.name !== "read" || !call.path || call.path !== original.path)) continue;
+    if (message.toolName === "read") {
+      if (original?.name !== "read" || call?.name !== "read" || !call.path || call.path !== original.path) continue;
+      if (project && projectProtects(project, call.path)) continue;
+    }
     if (isInstructionPath(policy.instructions, call?.path ?? "")) continue;
     const content = marking(entry);
     const gain = sizes[i] - Math.ceil(content.length / 4);
@@ -382,6 +456,7 @@ export default function tacet(pi: ExtensionAPI, options: Partial<typeof defaults
   const pct = (v?: number | null) => v == null || !Number.isFinite(v) ? noData : `${num(v)}%`;
   const paused = t("Новые свёртки на этой ветке выключены. Возобновить: /tacet on.", "New folds are paused on this branch. Resume: /tacet on.");
   let warned = false;
+  let project: ReturnType<typeof projectSnapshot> = {};
 
   // setStatus stores a string. Pi has no theme-change event: recheck only the colour
   // of a visible TUI counter, without rescanning history or repainting if unchanged.
@@ -409,6 +484,7 @@ export default function tacet(pi: ExtensionAPI, options: Partial<typeof defaults
     statusTimer.unref();
   };
   pi.on("session_start", (_event, ctx) => {
+    project = projectSnapshot(ctx, t);
     showStatus(ctx);
     if (ctx.hasUI && config.problem && !warned) {
       warned = true;
@@ -428,8 +504,8 @@ export default function tacet(pi: ExtensionAPI, options: Partial<typeof defaults
     const boundary = answerBoundary(projected, event);
     const edited = new Set([...branch, ...(event?.entries ?? [])].flatMap(e => e.type === "context_edit" ? [e.targetId] : []));
     let batch: ReturnType<typeof foldable> | undefined;
-    if (!config.problem && (unfold || !event) && boundary)
-      batch = foldable(projected, boundary, edited, { ...policy, keep });
+    if (!config.problem && !project.problem && (unfold || !event) && boundary)
+      batch = foldable(projected, boundary, edited, { ...policy, keep }, project.list);
     // The sign explains the same comparison that gates a fold. Percentages are display only.
     const margin = batch?.edits.length ? limit.margin(batch.saved, batch.left) : undefined;
     const due = margin !== undefined && margin >= 0 && unfold === true;
@@ -437,7 +513,7 @@ export default function tacet(pi: ExtensionAPI, options: Partial<typeof defaults
   }
 
   pi.on("turn_end", (event, ctx) => {
-    if (event.outcome !== "completed" || config.problem) return;
+    if (event.outcome !== "completed" || config.problem || project.problem) return;
     const branch = ctx.sessionManager.getBranch();
     if (!foldingEnabled(branch)) return; // no candidate scan and no change to earlier proposals
     const d = decide(ctx, branch, event);
@@ -462,6 +538,7 @@ export default function tacet(pi: ExtensionAPI, options: Partial<typeof defaults
     const blockers = [
       !enabled && paused,
       config.problem && t("Свёртки на паузе: ошибка tacet.json.", "Folding paused: invalid tacet.json."),
+      project.problem && `${t("Свёртки на паузе.", "Folding paused.")} ${project.problem}`,
       !unfold && `${t("Нет доступа к unfold", "Cannot use unfold")} (${access}).`,
     ].filter(Boolean);
     const target = pct(limit.percent);
@@ -489,7 +566,7 @@ export default function tacet(pi: ExtensionAPI, options: Partial<typeof defaults
       `${t("Состав", "Composition")} ≈ ${t("токены", "tokens")}: ${projected.some(p => p.messages.length) ? compositionText : noData}`,
       "", t("Настройки", "Settings"),
       ...Object.entries(policy).map(([k,v]) => `${k}=${typeof v === "number" ? v.toLocaleString(policy.language, { useGrouping: false, maximumSignificantDigits: 21 }) : String(v)} (${labels[config.sources[k]]})`),
-      `${config.path} · ${t("изменения", "apply changes")}: /reload`, config.problem, syntax,
+      `${config.path} · ${t("изменения", "apply changes")}: /reload`, config.problem, project.problem, syntax,
     ].filter(line => line !== undefined).join("\n");
     return { brief, details, enabled, pinnedPercent, current: source === "branch" ? profile : "default" };
   }
@@ -535,7 +612,8 @@ export default function tacet(pi: ExtensionAPI, options: Partial<typeof defaults
           }
         }
       }
-      const pause = config.problem ? ` ${t("Свёртки на паузе.", "Folding paused.")} ${config.problem}` : "";
+      const problem = config.problem ?? project.problem;
+      const pause = problem ? ` ${t("Свёртки на паузе.", "Folding paused.")} ${problem}` : "";
       const failed = `${t("Не удалось записать выбор на ветке.", "Could not record the branch choice.")} ${syntax}.${pause}`;
       if (name === "off" || name === "on") {
         const enable = name === "on";

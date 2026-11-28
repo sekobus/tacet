@@ -54,12 +54,12 @@ so Tacet waits. [How to read the forecast](docs/GUIDE.en.md#fold-earlier-or-late
 
 ![A file read above the Tacet menu in a working Pi session. The Russian forecast shows folding is on and the next fold is below threshold.](docs/images/session.ru.png)
 
-On Linux, we tested the Tacet 0.1.0 Git package with Pi 1.7.0 and the
-standalone file with Pi 1.6.1. The effect on cost and latency depends on the workload
+We tested the Tacet 0.2.0 Git package on Linux with Pi 1.7.0.
+The effect on cost and latency depends on the workload
 and the provider’s cache. [Installation checks](docs/GUIDE.en.md#installation-checks) · [Cost and caching](docs/GUIDE.en.md#common-questions)
 
 To install Tacet and recover your first folded result, see the [Quick start](docs/QUICKSTART.en.md).
-For profiles, configuration and troubleshooting, see the [User guide](docs/GUIDE.en.md).
+To keep reads of specific project files in full, use [`.tacetprotect`](docs/GUIDE.en.md#protect-project-files). For profiles, configuration and troubleshooting, see the [User guide](docs/GUIDE.en.md).
 
 ## Feedback and license
 

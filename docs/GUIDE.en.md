@@ -34,7 +34,7 @@ Look for the path to `tacet.ts` in your list of user packages. Pi loads the file
 
 ### Installation checks
 
-Before publishing 0.1.0, we tested the Git package on Linux with Pi 1.7.0 in a fresh profile, using a local Git repository as the package source. A one-session run loaded Tacet. After installation, a new Pi process opened `/tacet` in both languages and listed `unfold` among the active tools. After removal, the package disappeared from `pi list`. We also tested loading, installing and removing the standalone file with Pi 1.6.1. To repeat either check, use the commands under [Installation](#installation).
+We tested the 0.2.0 Git package with Pi 1.7.0 on Linux in a fresh profile. A one-session run loaded Tacet. After installation, `/tacet` worked in English and Russian with `unfold` available. In a trusted test project, a file read was eligible to fold until we added its path to `.tacetprotect` and reopened the session. After removal, the package disappeared from `pi list`. The earlier standalone-file check used Tacet 0.1.0 and Pi 1.6.1. [Installation commands](#installation)
 
 ## Everyday use
 
@@ -58,6 +58,22 @@ By default, only old text results from `read`, `bash`, `powershell`, `grep`, `fi
 A user `!` command is a message, not a tool result: Tacet counts the command and output but never folds them. `!!` is not sent to the model and does not count.
 
 A fold changes the **context** Pi sends to the model. Pi appends a `context_edit` record to the session file and retains the original entries. To find the edit, open `/tree` in Pi and enable the `all` filter (default key `Ctrl+A`). A branch taken from before that entry still sees the earlier state.
+
+### Protect project files
+
+To keep a particular file’s `read` result in full, create `.tacetprotect` in the **active Pi session’s working directory**. For example, start Pi at the repository root and place this list there:
+
+```text
+# .tacetprotect
+docs/IDEA.md
+docs/NEXT.md
+```
+
+Tacet reads the list only in a trusted project. A session started in a subdirectory does not inherit its parent’s list. After adding, editing or removing the file, run `/reload`. The new snapshot applies to future decisions, including older results not yet folded. Existing markings stay unchanged; `unfold(id)` still returns the original.
+
+Use UTF-8 and one relative path per line, with `/` as the separator. Outer whitespace, blank lines and lines starting with `#` are ignored; spaces and `#` inside a name are preserved. Duplicates and files that do not yet exist are fine. Matching uses the **whole, case-sensitive path**, not a basename or prefix. There are no globs, negations or recursive directory rules. Absolute paths, `~/`, a `..` component and a trailing `/` are invalid in the list. The list itself must be a regular file of at most 64 KiB, not a symlink. If it cannot be read safely or parsed, all new folds pause; `/tacet` explains why. Fix the file and run `/reload`. If the platform does not support opening the file safely, remove `.tacetprotect` and run `/reload` to continue without the list.
+
+The list supplements the effective `instructions` pattern, even if you replaced it. Protection follows the **recorded `read` argument**: `./`, one leading `@`, absolute paths and `~/` can denote the same listed path. For example, listing `docs/Plan A.md` protects reads with either an ordinary space or a non-breaking space in the argument: Pi’s built-in `read` maps certain Unicode spaces to ordinary spaces. The spelling in the list itself stays literal. If Pi opens an alternate filename (for example, one with a separate accent mark), also list the spelling passed to `read`. Tacet does not resolve symlinks in listed paths, follow another extension’s redirection, or infer paths from `bash`, `grep` or `unfold` output. The list does not load files into context, refresh earlier reads or control `/compact`.
 
 ## Advanced use
 

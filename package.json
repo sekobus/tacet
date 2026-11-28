@@ -1,6 +1,6 @@
 {
   "name": "tacet",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pi extension that folds old tool output and retrieves it on demand while preserving the conversation verbatim.",
   "type": "module",
   "license": "MIT",
