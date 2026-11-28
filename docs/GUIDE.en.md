@@ -90,7 +90,7 @@ Type `/tacet`. The first screen shows whether automatic folding is on, the activ
 
 ![Tacet in a working session with automatic folding on and the forecast below the standard profile’s threshold.](images/forecast.ru.png)
 
-[View the full terminal from this session.](images/session.ru.png)
+[See the file read and the branch’s fold count alongside this forecast.](images/session.ru.png)
 
 Choose **Details…** to see the model, context window, profile source, calculation and settings. By default, ↑↓ scroll the text and Enter or Esc returns to the first screen. If you remapped these keys, follow the on-screen hints. **Change profile…** marks the current choice with a tick. **Back** or Esc leaves it as it was. RPC, print and JSON modes return the summary and details as text.
 
