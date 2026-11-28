@@ -1,0 +1,45 @@
+{
+  "name": "tacet",
+  "version": "0.1.0",
+  "description": "Pi extension that folds old tool output and retrieves it on demand while preserving the conversation verbatim.",
+  "type": "module",
+  "license": "MIT",
+  "author": {
+    "name": "Sergey Kobzev",
+    "url": "https://github.com/sekobus"
+  },
+  "homepage": "https://github.com/sekobus/tacet#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sekobus/tacet.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sekobus/tacet/issues"
+  },
+  "keywords": ["pi-package", "pi-extension", "context-management", "coding-agent", "typescript"],
+  "files": [
+    "tacet.ts",
+    "LICENSE",
+    "README.md",
+    "README.ru.md",
+    "docs/QUICKSTART.en.md",
+    "docs/QUICKSTART.ru.md",
+    "docs/GUIDE.en.md",
+    "docs/GUIDE.md",
+    "docs/COMPARISON.en.md",
+    "docs/COMPARISON.ru.md",
+    "docs/images/command.en.png",
+    "docs/images/profiles.en.png",
+    "docs/images/threshold.en.png",
+    "docs/images/forecast.ru.png",
+    "docs/images/session.ru.png"
+  ],
+  "pi": {
+    "extensions": ["./tacet.ts"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  }
+}
