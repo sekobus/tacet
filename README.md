@@ -33,18 +33,20 @@ For a side-by-side look at Pi’s `/compact` and other extensions, see
 With Pi installed, try Tacet for one session from your work directory.
 
 ```sh
-pi -e https://github.com/sekobus/tacet
+pi -e npm:@sekobus/tacet
 ```
 
 For future sessions, install Tacet once.
 
 ```sh
-pi install https://github.com/sekobus/tacet
+pi install npm:@sekobus/tacet
 ```
 
 Type `/tacet` in Pi to see when the next fold would happen. In a fresh session,
 recent results stay in full. As a session grows, the amount of old output and the
 active profile determine when Tacet folds it.
+
+You can also [install Tacet from GitHub](docs/GUIDE.en.md#installation).
 
 ![Pi suggests /tacet to view the folding forecast, change the profile or pause folding on this branch.](docs/images/command.en.png)
 
